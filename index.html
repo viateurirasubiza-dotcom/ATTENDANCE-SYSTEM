@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#38bdf8">
     <link rel="icon" type="image/png" sizes="192x192" href="/favicon-maskable.png">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     
     <!-- Izina n'ibisobanuro by'urubuga -->
     <title>HCF CHOIR | Héritiers du Ciel Family Choir</title>
@@ -47,6 +48,7 @@
     </script>
     
     <!-- Scripts na Stylesheets zawe -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.0/dist/confetti.browser.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
@@ -3481,8 +3483,11 @@ body {
                         <button class="btn btn-primary" onclick="openAddMemberModal()">
                             <i class="fas fa-user-plus"></i> Ongeraho
                         </button>
+<button class="btn btn-danger" onclick="exportMembersToPDF()" id="pdfExportBtn">
+    <i class="fas fa-file-pdf"></i> Export to PDF
+</button>
                     </div>
-                    <div class="filter-bar">
+          <div class="filter-bar">
                         <div class="filter-group">
                             <label>Ijwi:</label>
                             <select class="filter-select" id="membersFilterVoice" onchange="renderMembers()">
@@ -4370,7 +4375,7 @@ body {
                 <div class="page" id="page-settings">
                     <div class="page-header">
                         <div>
-                            <h1>⚙️ Igenamiterere</h1>
+                  <h1>⚙️ Igenamiterere</h1>
                             <p>Genzura sisitemu</p>
                         </div>
                     </div>
@@ -12306,6 +12311,203 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 });
+
+// ============================================
+// EXPORT MEMBERS TO PDF
+// ============================================
+function exportMembersToPDF() {
+    // 1. Shakisha table yose ya abaririmbyi
+    // Turafata table ya mbere iri muri .table-card (Reba niba ID ari 'membersTable' cyangwa se dushaka table iri muri .table-card)
+    const table = document.querySelector('.table-card table');
+    
+    if (!table) {
+        alert('Nta table yabaririmbyi ibonetse! Reba niba iri muri .table-card');
+        return;
+    }
+
+    // 2. Kora kopi y'igihe gito (Clone) kugira ngo tudahindura paji nyirizina
+    const cloneTable = table.cloneNode(true);
+
+    // 3. Kuraho amakoloni ya "IBIKORWA" (Action buttons) muri PDF
+    // Dushaka last column (td na th ya nyuma)
+    const actionCells = cloneTable.querySelectorAll('td:last-child, th:last-child');
+    actionCells.forEach(cell => cell.remove());
+
+    // 4. Hindura amafoto kugira ngo agaragare neza muri PDF
+    const images = cloneTable.querySelectorAll('img');
+    images.forEach(img => {
+        img.style.width = '40px';
+        img.style.height = '40px';
+        img.style.borderRadius = '50%';
+        img.style.objectFit = 'cover';
+    });
+
+    // 5. Shyiraho umutwe w'inyongera (Header) muri PDF
+    const headerHTML = `
+        <div style="text-align: center; margin-bottom: 20px; font-family: 'Plus Jakarta Sans', sans-serif;">
+            <h1 style="color: #0f172a; margin-bottom: 5px;">HCF CHOIR</h1>
+            <h2 style="color: #38bdf8; font-size: 18px; margin-top: 0;">Urutonde rw'Abaririmbyi Bose</h2>
+            <p style="font-size: 12px; color: #64748b;">Itariki: ${new Date().toLocaleDateString('rw-RW')}</p>
+        </div>
+    `;
+
+    // 6. Kora div nshya izaba ifite header na table
+    const printContainer = document.createElement('div');
+    printContainer.style.padding = '20px';
+    printContainer.style.background = '#ffffff';
+    printContainer.innerHTML = headerHTML;
+    printContainer.appendChild(cloneTable);
+
+    // 7. Koresha html2pdf kubika
+    const opt = {
+        margin:       10,
+        filename:     `Abaririmbyi_HCF_${new Date().toISOString().slice(0,10)}.pdf`,
+        image:        { type: 'jpeg', quality: 0.98 },
+        html2canvas:  { scale: 2, useCORS: true, logging: false },
+        jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+    };
+
+    // Hisha buto mbere yo kubika (niba ihari)
+    const btn = document.getElementById('pdfExportBtn');
+    if(btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Gutegura PDF...';
+    }
+
+    // Kora PDF
+    html2pdf().set(opt).from(printContainer).save().then(() => {
+        if(btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-file-pdf"></i> Export to PDF';
+        }
+        // Ushobora gukoresha toast yawe hano niba ihari
+        alert('PDF yabitse neza!'); 
+    }).catch(err => {
+        console.error(err);
+        if(btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-file-pdf"></i> Export to PDF';
+        }
+        alert('Habaye ikibazo mu kubika PDF. Reba console.');
+    });
+}
+// ============================================
+// EXPORT MEMBERS TO PDF (YONGEWEHO ATTENDANCE CHECKBOX)
+// ============================================
+window.exportMembersToPDF = function() {
+    // 1. Shakisha table iri muri page iri gukoreshwa (active)
+    const table = document.querySelector('.page.active .table-card table') 
+                || document.querySelector('.table-card table');
+    
+    if (!table) {
+        alert('Nta table yabaririmbyi ibonetse!');
+        return;
+    }
+
+    // 2. Kora kopi y'igihe gito (Clone)
+    const cloneTable = table.cloneNode(true);
+
+    // 3. Kuraho amakoloni ya "IBIKORWA" (Action buttons) muri PDF
+    const actionCells = cloneTable.querySelectorAll('td:last-child, th:last-child');
+    actionCells.forEach(cell => cell.remove());
+
+    // ==========================================
+    // 4. ONGERAHO AKANDI KAZU KA ATTENDANCE (Checkbox)
+    // ==========================================
+    // Shyiraho umutwe mushya (th) mu mutwe wa table (thead)
+    const theadRow = cloneTable.querySelector('thead tr');
+    if (theadRow) {
+        const newTh = document.createElement('th');
+        newTh.innerText = 'UBWITABIRE';
+        newTh.style.cssText = 'border: 1px solid #e2e8f0; padding: 8px 10px; text-align: center; width: 100px; background: #f8fafc; font-weight: 700; color: #64748b; text-transform: uppercase; font-size: 10px;';
+        theadRow.appendChild(newTh);
+    }
+
+    // Shyiraho akazu (td) muri buri murongo wa table (tbody)
+    const tbodyRows = cloneTable.querySelectorAll('tbody tr');
+    tbodyRows.forEach(row => {
+        const newTd = document.createElement('td');
+        // Akazu kaba gafite akadirishya (Checkbox) gusa
+        newTd.innerHTML = `
+            <div style="display: flex; justify-content: center; align-items: center; height: 100%;">
+                <div style="width: 18px; height: 18px; border: 2px solid #94a3b8; border-radius: 4px;"></div>
+            </div>
+        `;
+        newTd.style.cssText = 'border: 1px solid #e2e8f0; padding: 8px 10px; text-align: center; vertical-align: middle;';
+        row.appendChild(newTd);
+    });
+
+    // 5. Hindura amafoto kugira ngo agaragare neza muri PDF
+    const images = cloneTable.querySelectorAll('img');
+    images.forEach(img => {
+        img.style.width = '40px';
+        img.style.height = '40px';
+        img.style.borderRadius = '50%';
+        img.style.objectFit = 'cover';
+    });
+
+    // 6. Hindura imiterere ya table muri PDF
+    cloneTable.style.width = '100%';
+    cloneTable.style.borderCollapse = 'collapse';
+    cloneTable.style.fontFamily = "'Plus Jakarta Sans', sans-serif";
+    cloneTable.style.fontSize = '12px';
+
+    cloneTable.querySelectorAll('th, td').forEach(cell => {
+        if(!cell.style.border) {
+            cell.style.border = '1px solid #e2e8f0';
+            cell.style.padding = '8px 10px';
+            cell.style.textAlign = 'left';
+        }
+    });
+
+    // 7. Shyiraho umutwe w'inyongera (Header) muri PDF
+    const headerHTML = `
+        <div style="text-align: center; margin-bottom: 20px; font-family: 'Plus Jakarta Sans', sans-serif;">
+            <h1 style="color: #0f172a; margin-bottom: 5px;">HCF CHOIR</h1>
+            <h2 style="color: #38bdf8; font-size: 18px; margin-top: 0;">Urutonde rw'Abaririmbyi n'Ukwitabira</h2>
+            <p style="font-size: 12px; color: #64748b;">Itariki: ${new Date().toLocaleDateString('rw-RW')}</p>
+        </div>
+    `;
+
+    // 8. Kora div nshya izaba ifite header na table
+    const printContainer = document.createElement('div');
+    printContainer.style.padding = '20px';
+    printContainer.style.background = '#ffffff';
+    printContainer.innerHTML = headerHTML;
+    printContainer.appendChild(cloneTable);
+
+    // 9. Koresha html2pdf kubika
+    const opt = {
+        margin:       10,
+        filename:     `Abaririmbyi_n_Attendance_HCF_${new Date().toISOString().slice(0,10)}.pdf`,
+        image:        { type: 'jpeg', quality: 0.98 },
+        html2canvas:  { scale: 2, useCORS: true, logging: false },
+        jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+    };
+
+    // Hisha buto mbere yo kubika
+    const btn = document.getElementById('pdfExportBtn');
+    if(btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Gutegura PDF...';
+    }
+
+    // Kora PDF
+    html2pdf().set(opt).from(printContainer).save().then(() => {
+        if(btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-file-pdf"></i> Export to PDF';
+        }
+        alert('PDF yabitse neza! Irimo n\'akazu ka Attendance.'); 
+    }).catch(err => {
+        console.error(err);
+        if(btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-file-pdf"></i> Export to PDF';
+        }
+        alert('Habaye ikibazo mu kubika PDF. Reba console.');
+    });
+}
 </script>
 </body>
 </html>
