@@ -48,6 +48,9 @@
     </script>
     
     <!-- Scripts na Stylesheets zawe -->
+<!-- Libraries zo gukora Word na PPT -->
+<script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.0/dist/confetti.browser.min.js"></script>
@@ -3483,10 +3486,26 @@ body {
                         <button class="btn btn-primary" onclick="openAddMemberModal()">
                             <i class="fas fa-user-plus"></i> Ongeraho
                         </button>
-<button class="btn btn-danger" onclick="exportMembersToPDF()" id="pdfExportBtn">
-    <i class="fas fa-file-pdf"></i> Export to PDF
-</button>
+
                     </div>
+<!-- Dropdown ya Export -->
+<div class="dropdown" style="position: relative; display: inline-block;">
+    <button class="btn btn-danger" onclick="toggleExportDropdown(event)" style="background: var(--gradient-3); color: white;">
+        <i class="fas fa-download"></i> Export <i class="fas fa-caret-down" style="margin-left: 5px;"></i>
+    </button>
+    
+    <div id="exportDropdownMenu" style="display: none; position: absolute; right: 0; top: 110%; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); min-width: 180px; z-index: 1000; overflow: hidden;">
+        <a onclick="exportMembersToPDF()" style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; color: var(--text); text-decoration: none; font-size: 13.5px; font-weight: 600; cursor: pointer; border-bottom: 1px solid var(--border); transition: background 0.2s;">
+            <i class="fas fa-file-pdf" style="color: #ef4444;"></i> PDF Document
+        </a>
+        <a onclick="exportMembersToWord()" style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; color: var(--text); text-decoration: none; font-size: 13.5px; font-weight: 600; cursor: pointer; border-bottom: 1px solid var(--border); transition: background 0.2s;">
+            <i class="fas fa-file-word" style="color: #2b579a;"></i> Word Document
+        </a>
+        <a onclick="exportMembersToPPT()" style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; color: var(--text); text-decoration: none; font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 0.2s;">
+            <i class="fas fa-file-powerpoint" style="color: #d24726;"></i> PowerPoint (PPT)
+        </a>
+    </div>
+</div>
           <div class="filter-bar">
                         <div class="filter-group">
                             <label>Ijwi:</label>
@@ -12392,7 +12411,185 @@ function exportMembersToPDF() {
     });
 }
 // ============================================
-// EXPORT MEMBERS TO PDF (YONGEWEHO ATTENDANCE CHECKBOX)
+// EXPORT DROPDOWN LOGIC
+// ============================================
+function toggleExportDropdown(event) {
+    event.stopPropagation();
+    const menu = document.getElementById('exportDropdownMenu');
+    menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+}
+
+// Funga dropdown iyo ukanda ahandi hose
+document.addEventListener('click', function(event) {
+    const menu = document.getElementById('exportDropdownMenu');
+    if (menu && !event.target.closest('.dropdown')) {
+        menu.style.display = 'none';
+    }
+});
+
+// ============================================
+// 1. EXPORT TO PDF (Iyi ni code yawe ya mbere)
+// ============================================
+window.exportMembersToPDF = function() {
+    document.getElementById('exportDropdownMenu').style.display = 'none'; // Funga menu
+    
+    // [SHYIRAMO CODE YAWE YA KERA YA exportMembersToPDF HANO]
+    // ... (Reba code yawe ya mbere yuzuye)
+    
+    // Niba utayifite, dore iyubahitse:
+    const table = document.querySelector('.page.active .table-card table') || document.querySelector('.table-card table');
+    if (!table) { alert('Nta table ibonetse!'); return; }
+    
+    // ... (Komeza code yawe ya PDF) ...
+    // NOTE: Koresha iyo code yawe ya PDF wari usanzwe ufite, ntacyo wahindura.
+    // Gusa wongere umurongo wa mbere: document.getElementById('exportDropdownMenu').style.display = 'none';
+};
+
+
+// ============================================
+// 2. EXPORT TO WORD (DOCX)
+// ============================================
+window.exportMembersToWord = function() {
+    document.getElementById('exportDropdownMenu').style.display = 'none';
+    
+    // Fata table
+    const table = document.querySelector('.page.active .table-card table');
+    if (!table) { alert('Nta table ibonetse!'); return; }
+    
+    // Fata amakuru (Rows)
+    const rows = table.querySelectorAll('tbody tr');
+    const data = [];
+    
+    rows.forEach(row => {
+        const cells = row.querySelectorAll('td');
+        if (cells.length >= 5) { // Reba niba hari amakoloni ahagije
+            // Gukuramo izina, ID, Level, Ijwi (Tukuraho Action column)
+            const name = cells[0].innerText.split('\n')[0].trim();
+            const id = cells[0].innerText.split('\n')[1] || '';
+            const phone = cells[1].innerText.trim();
+            const level = cells[2].innerText.trim();
+            const voice = cells[3].innerText.trim();
+            
+            data.push({ name, id, phone, level, voice });
+        }
+    });
+
+    // Tangira gukora Word
+    const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType } = docx;
+
+    const doc = new Document({
+        sections: [{
+            properties: {},
+            children: [
+                new Paragraph({ text: "HCF CHOIR", heading: "Heading1", alignment: "center" }),
+                new Paragraph({ text: "Urutonde rw'Abaririmbyi Bose", heading: "Heading2", alignment: "center" }),
+                new Paragraph({ text: `Itariki: ${new Date().toLocaleDateString('rw-RW')}`, alignment: "center" }),
+                new Paragraph({ text: "" }), // Space
+                
+                // Table
+                new Table({
+                    width: { size: 100, type: WidthType.PERCENTAGE },
+                    rows: [
+                        // Umutwe wa table
+                        new TableRow({
+                            children: [
+                                new TableCell({ children: [new Paragraph({ text: "UMURIRIMBYI", bold: true })] }),
+                                new TableCell({ children: [new Paragraph({ text: "TELEPHONE", bold: true })] }),
+                                new TableCell({ children: [new Paragraph({ text: "LEVEL", bold: true })] }),
+                                new TableCell({ children: [new Paragraph({ text: "IJWI", bold: true })] }),
+                            ],
+                        }),
+                        // Imirongo
+                        ...data.map(member => new TableRow({
+                            children: [
+                                new TableCell({ children: [new Paragraph({ text: `${member.name} (${member.id})` })] }),
+                                new TableCell({ children: [new Paragraph({ text: member.phone })] }),
+                                new TableCell({ children: [new Paragraph({ text: member.level })] }),
+                                new TableCell({ children: [new Paragraph({ text: member.voice })] }),
+                            ],
+                        }))
+                    ],
+                })
+            ],
+        }],
+    });
+
+    // Bika file
+    Packer.toBlob(doc).then(blob => {
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `Abaririmbyi_HCF_${new Date().toISOString().slice(0,10)}.docx`;
+        a.click();
+        window.URL.revokeObjectURL(url);
+        alert('Word Document yabitse neza!');
+    });
+};
+
+
+// ============================================
+// 3. EXPORT TO POWERPOINT (PPTX)
+// ============================================
+window.exportMembersToPPT = function() {
+    document.getElementById('exportDropdownMenu').style.display = 'none';
+    
+    // Fata table
+    const table = document.querySelector('.page.active .table-card table');
+    if (!table) { alert('Nta table ibonetse!'); return; }
+    
+    // Fata amakuru
+    const rows = table.querySelectorAll('tbody tr');
+    const data = [];
+    
+    rows.forEach(row => {
+        const cells = row.querySelectorAll('td');
+        if (cells.length >= 5) {
+            const name = cells[0].innerText.split('\n')[0].trim();
+            const id = cells[0].innerText.split('\n')[1] || '';
+            const phone = cells[1].innerText.trim();
+            const level = cells[2].innerText.trim();
+            const voice = cells[3].innerText.trim();
+            data.push({ name, id, phone, level, voice });
+        }
+    });
+
+    // Tangira PPT
+    let pptx = new PptxGenJS();
+    let slide = pptx.addSlide();
+
+    // Umutwe
+    slide.addText("HCF CHOIR", { x: 0.5, y: 0.3, w: '90%', fontSize: 24, bold: true, color: '0f172a', align: 'center' });
+    slide.addText("Urutonde rw'Abaririmbyi Bose", { x: 0.5, y: 0.8, w: '90%', fontSize: 18, color: '38bdf8', align: 'center' });
+    slide.addText(`Itariki: ${new Date().toLocaleDateString('rw-RW')}`, { x: 0.5, y: 1.2, w: '90%', fontSize: 12, color: '64748b', align: 'center' });
+
+    // Table
+    let tableData = [
+        [
+            { text: "UMURIRIMBYI", options: { bold: true, fill: 'f8fafc', color: '64748b' } },
+            { text: "TELEPHONE", options: { bold: true, fill: 'f8fafc', color: '64748b' } },
+            { text: "LEVEL", options: { bold: true, fill: 'f8fafc', color: '64748b' } },
+            { text: "IJWI", options: { bold: true, fill: 'f8fafc', color: '64748b' } }
+        ]
+    ];
+
+    data.forEach(member => {
+        tableData.push([
+            { text: `${member.name} (${member.id})`, options: { fontSize: 10 } },
+            { text: member.phone, options: { fontSize: 10 } },
+            { text: member.level, options: { fontSize: 10 } },
+            { text: member.voice, options: { fontSize: 10 } }
+        ]);
+    });
+
+    slide.addTable(tableData, { x: 0.5, y: 1.8, w: 9, colW: [3, 2, 2, 2], border: { pt: 1, color: 'e2e8f0' } });
+
+    // Bika file
+    pptx.writeFile({ fileName: `Abaririmbyi_HCF_${new Date().toISOString().slice(0,10)}.pptx` })
+        .then(() => alert('PowerPoint yabitse neza!'))
+        .catch(err => { console.error(err); alert('Habaye ikibazo mu kubika PPT'); });
+};
+// ============================================
+// EXPORT MEMBERS TO PDF
 // ============================================
 window.exportMembersToPDF = function() {
     // 1. Shakisha table iri muri page iri gukoreshwa (active)
@@ -12400,7 +12597,7 @@ window.exportMembersToPDF = function() {
                 || document.querySelector('.table-card table');
     
     if (!table) {
-        alert('Nta table yabaririmbyi ibonetse!');
+        alert('Nta table yabaririmbyi ibonetse! Reba niba iri muri .table-card');
         return;
     }
 
@@ -12411,33 +12608,7 @@ window.exportMembersToPDF = function() {
     const actionCells = cloneTable.querySelectorAll('td:last-child, th:last-child');
     actionCells.forEach(cell => cell.remove());
 
-    // ==========================================
-    // 4. ONGERAHO AKANDI KAZU KA ATTENDANCE (Checkbox)
-    // ==========================================
-    // Shyiraho umutwe mushya (th) mu mutwe wa table (thead)
-    const theadRow = cloneTable.querySelector('thead tr');
-    if (theadRow) {
-        const newTh = document.createElement('th');
-        newTh.innerText = 'UBWITABIRE';
-        newTh.style.cssText = 'border: 1px solid #e2e8f0; padding: 8px 10px; text-align: center; width: 100px; background: #f8fafc; font-weight: 700; color: #64748b; text-transform: uppercase; font-size: 10px;';
-        theadRow.appendChild(newTh);
-    }
-
-    // Shyiraho akazu (td) muri buri murongo wa table (tbody)
-    const tbodyRows = cloneTable.querySelectorAll('tbody tr');
-    tbodyRows.forEach(row => {
-        const newTd = document.createElement('td');
-        // Akazu kaba gafite akadirishya (Checkbox) gusa
-        newTd.innerHTML = `
-            <div style="display: flex; justify-content: center; align-items: center; height: 100%;">
-                <div style="width: 18px; height: 18px; border: 2px solid #94a3b8; border-radius: 4px;"></div>
-            </div>
-        `;
-        newTd.style.cssText = 'border: 1px solid #e2e8f0; padding: 8px 10px; text-align: center; vertical-align: middle;';
-        row.appendChild(newTd);
-    });
-
-    // 5. Hindura amafoto kugira ngo agaragare neza muri PDF
+    // 4. Hindura amafoto kugira ngo agaragare neza muri PDF
     const images = cloneTable.querySelectorAll('img');
     images.forEach(img => {
         img.style.width = '40px';
@@ -12446,40 +12617,48 @@ window.exportMembersToPDF = function() {
         img.style.objectFit = 'cover';
     });
 
-    // 6. Hindura imiterere ya table muri PDF
+    // 5. Hindura imiterere ya table muri PDF
     cloneTable.style.width = '100%';
     cloneTable.style.borderCollapse = 'collapse';
     cloneTable.style.fontFamily = "'Plus Jakarta Sans', sans-serif";
     cloneTable.style.fontSize = '12px';
 
+    // Hindura imiterere ya cells (borders, padding)
     cloneTable.querySelectorAll('th, td').forEach(cell => {
-        if(!cell.style.border) {
-            cell.style.border = '1px solid #e2e8f0';
-            cell.style.padding = '8px 10px';
-            cell.style.textAlign = 'left';
-        }
+        cell.style.border = '1px solid #e2e8f0';
+        cell.style.padding = '8px 10px';
+        cell.style.textAlign = 'left';
     });
 
-    // 7. Shyiraho umutwe w'inyongera (Header) muri PDF
+    // Hindura imiterere ya thead (background)
+    cloneTable.querySelectorAll('th').forEach(th => {
+        th.style.background = '#f8fafc';
+        th.style.fontWeight = '700';
+        th.style.color = '#64748b';
+        th.style.textTransform = 'uppercase';
+        th.style.fontSize = '10px';
+    });
+
+    // 6. Shyiraho umutwe w'inyongera (Header) muri PDF
     const headerHTML = `
         <div style="text-align: center; margin-bottom: 20px; font-family: 'Plus Jakarta Sans', sans-serif;">
             <h1 style="color: #0f172a; margin-bottom: 5px;">HCF CHOIR</h1>
-            <h2 style="color: #38bdf8; font-size: 18px; margin-top: 0;">Urutonde rw'Abaririmbyi n'Ukwitabira</h2>
+            <h2 style="color: #38bdf8; font-size: 18px; margin-top: 0;">Urutonde rw'Abaririmbyi Bose</h2>
             <p style="font-size: 12px; color: #64748b;">Itariki: ${new Date().toLocaleDateString('rw-RW')}</p>
         </div>
     `;
 
-    // 8. Kora div nshya izaba ifite header na table
+    // 7. Kora div nshya izaba ifite header na table
     const printContainer = document.createElement('div');
     printContainer.style.padding = '20px';
     printContainer.style.background = '#ffffff';
     printContainer.innerHTML = headerHTML;
     printContainer.appendChild(cloneTable);
 
-    // 9. Koresha html2pdf kubika
+    // 8. Koresha html2pdf kubika
     const opt = {
         margin:       10,
-        filename:     `Abaririmbyi_n_Attendance_HCF_${new Date().toISOString().slice(0,10)}.pdf`,
+        filename:     `Abaririmbyi_HCF_${new Date().toISOString().slice(0,10)}.pdf`,
         image:        { type: 'jpeg', quality: 0.98 },
         html2canvas:  { scale: 2, useCORS: true, logging: false },
         jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
@@ -12498,7 +12677,7 @@ window.exportMembersToPDF = function() {
             btn.disabled = false;
             btn.innerHTML = '<i class="fas fa-file-pdf"></i> Export to PDF';
         }
-        alert('PDF yabitse neza! Irimo n\'akazu ka Attendance.'); 
+        alert('PDF yabitse neza!'); 
     }).catch(err => {
         console.error(err);
         if(btn) {
@@ -12508,6 +12687,24 @@ window.exportMembersToPDF = function() {
         alert('Habaye ikibazo mu kubika PDF. Reba console.');
     });
 }
+// ============================================
+// EXPORT DROPDOWN LOGIC
+// ============================================
+window.toggleExportDropdown = function(event) {
+    if (event) event.stopPropagation();
+    const menu = document.getElementById('exportDropdownMenu');
+    if (menu) {
+        menu.style.display = menu.style.display === 'none' ? 'block' : 'none';
+    }
+};
+
+// Funga dropdown iyo ukanda ahandi hose
+document.addEventListener('click', function(event) {
+    const menu = document.getElementById('exportDropdownMenu');
+    if (menu && !event.target.closest('.dropdown')) {
+        menu.style.display = 'none';
+    }
+});
 </script>
 </body>
 </html>
