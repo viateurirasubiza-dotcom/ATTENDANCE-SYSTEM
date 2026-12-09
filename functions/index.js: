@@ -1,182 +1,554 @@
-const functions = require('firebase-functions');
-const admin = require('firebase-admin');
-const axios = require('axios');
-const { v4: uuidv4 } = require('uuid');
-const cors = require('cors')({ origin: true }); // 👈 IYI NI YO YONGEWEHO
+
+const functions = require("firebase-functions");
+const admin = require("firebase-admin");
+const axios = require("axios");
+const { v4: uuidv4 } = require("uuid");
+const cors = require("cors")({ origin: true });
 
 admin.initializeApp();
 
+const db = admin.firestore();
+const messaging = admin.messaging();
+const FieldValue = admin.firestore.FieldValue;
+
 // ============================================
-// AMAKURU YAWE YA MTN
-// ============================================
-const MTN_BASE = 'https://sandbox.momodeveloper.mtn.com';
-const SUB_KEY = '4a91ae09431a439d8aa0fdbcf8fe0df8';
-const API_USER = '7d4f28a6-d3a5-4cb3-8a56-15c49e2610d7';
-const API_KEY = '9a7e58ce6a1144ada2e34078d08b6a4e';
+// 1. MTN MOMO CONFIGURATION
 // ============================================
 
-// 1. KUBONA TOKEN
-async function getMtnToken() {
-    const auth = Buffer.from(`${API_USER}:${API_KEY}`).toString('base64');
-    const res = await axios.post(`${MTN_BASE}/collection/token/`, {}, {
-        headers: {
-            'Authorization': `Basic ${auth}`,
-            'Ocp-Apim-Subscription-Key': SUB_KEY,
-            'X-Target-Environment': 'sandbox'
-        }
-    });
-    return res.data.access_token;
+// Store these values in environment secrets.
+// Never put private API credentials in public code.
+
+const MTN_BASE = "https://sandbox.momodeveloper.mtn.com";
+const MTN_ENVIRONMENT = "sandbox";
+
+// Set these secrets in Firebase before deploying:
+// MTN_SUBSCRIPTION_KEY
+// MTN_API_USER
+// MTN_API_KEY
+
+function getMtnCredentials() {
+    const SUB_KEY = process.env.MTN_SUBSCRIPTION_KEY;
+    const API_USER = process.env.MTN_API_USER;
+    const API_KEY = process.env.MTN_API_KEY;
+
+    if (!SUB_KEY || !API_USER || !API_KEY) {
+        throw new Error("MTN credentials are not configured.");
+    }
+
+    return { SUB_KEY, API_USER, API_KEY };
 }
 
 // ============================================
-// 2. REQUEST TO PAY (IYI NI YO HTML IHAMAGARA)
+// 2. GET MTN ACCESS TOKEN
 // ============================================
-exports.requestMomoPayment = functions.https.onRequest((req, res) => {
-    // Koresha CORS kuri byose (POST na OPTIONS)
-    cors(req, res, async () => {
-        const { phone, amount, memberId, memberName } = req.body;
 
-        try {
-            const token = await getMtnToken();
-            const refId = uuidv4();
+async function getMtnToken() {
 
-            await axios.post(`${MTN_BASE}/collection/v1_0/requesttopay`, {
-                amount: amount.toString(),
-                currency: 'EUR',
-                externalId: 'HCFC-' + Date.now(),
-                payer: { partyIdType: 'MSISDN', partyId: phone },
-                payerMessage: 'Umusanzu wa HCFC',
-                payeeNote: 'Murakoze'
-            }, {
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'X-Reference-Id': refId,
-                    'X-Target-Environment': 'sandbox',
-                    'Ocp-Apim-Subscription-Key': SUB_KEY
-                }
-            });
+    const { SUB_KEY, API_USER, API_KEY } =
+        getMtnCredentials();
 
-            // Bika muri Firestore nka pending
-            await admin.firestore().collection('transactions').doc(refId).set({
-                type: 'income',
-                amount: parseFloat(amount),
-                category: 'contribution',
-                description: 'MoMo Payment',
-                memberId: memberId || null,
-                memberName: memberName || 'Unknown',
-                phoneNumber: phone,
-                paymentMethod: 'MTN MoMo',
-                mtnReferenceId: refId,
-                status: 'pending',
-                date: new Date().toISOString().split('T')[0],
-                createdAt: admin.firestore.FieldValue.serverTimestamp()
-            });
+    const auth = Buffer
+        .from(`${API_USER}:${API_KEY}`)
+        .toString("base64");
 
-            res.json({ success: true, referenceId: refId, message: 'Ubutumwa bwoherejwe kuri telefone yawe. Injiza PIN.' });
-        } catch (error) {
-            console.error(error.response ? error.response.data : error.message);
-            res.status(500).json({ error: error.message });
+    const response = await axios.post(
+        `${MTN_BASE}/collection/token/`,
+        {},
+        {
+            headers: {
+                Authorization: `Basic ${auth}`,
+                "Ocp-Apim-Subscription-Key": SUB_KEY,
+                "X-Target-Environment": MTN_ENVIRONMENT
+            },
+            timeout: 20000
         }
-    });
-});
+    );
+
+    return response.data.access_token;
+}
 
 // ============================================
-// 3. CALLBACK (IYO UMUKORESHA AMAZE KWISHYURA)
+// 3. REQUEST MTN MOMO PAYMENT
 // ============================================
-exports.momoCallback = functions.https.onRequest((req, res) => {
-    cors(req, res, async () => {
-        const { referenceId } = req.body;
-        
-        try {
-            const token = await getMtnToken();
-            const statusRes = await axios.get(`${MTN_BASE}/collection/v1_0/requesttopay/${referenceId}`, {
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'X-Target-Environment': 'sandbox',
-                    'Ocp-Apim-Subscription-Key': SUB_KEY
-                }
-            });
 
-            const status = statusRes.data.status;
+exports.requestMomoPayment = functions.https.onRequest(
+    (req, res) => {
 
-            if (status === 'SUCCESSFUL') {
-                await admin.firestore().collection('transactions').doc(referenceId).update({
-                    status: 'confirmed',
-                    confirmedAt: admin.firestore.FieldValue.serverTimestamp()
-                });
-            } else if (status === 'FAILED') {
-                await admin.firestore().collection('transactions').doc(referenceId).update({
-                    status: 'rejected',
-                    mtnStatus: 'FAILED'
+        cors(req, res, async () => {
+
+            if (req.method !== "POST") {
+                return res.status(405).json({
+                    success: false,
+                    error: "POST method required."
                 });
             }
-            res.sendStatus(200);
-        } catch (error) {
-            console.error(error);
-            res.sendStatus(500);
-        }
-    });
-});
+
+            try {
+
+                const {
+                    phone,
+                    amount,
+                    memberId,
+                    memberName
+                } = req.body || {};
+
+                if (
+                    !phone ||
+                    !amount ||
+                    !Number.isFinite(Number(amount)) ||
+                    Number(amount) <= 0
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        error: "Invalid payment details."
+                    });
+                }
+
+                const token = await getMtnToken();
+                const refId = uuidv4();
+
+                const { SUB_KEY } = getMtnCredentials();
+
+                await axios.post(
+                    `${MTN_BASE}/collection/v1_0/requesttopay`,
+                    {
+                        amount: String(amount),
+                        currency: "EUR",
+                        externalId: `HCFC-${Date.now()}`,
+                        payer: {
+                            partyIdType: "MSISDN",
+                            partyId: String(phone)
+                        },
+                        payerMessage: "Umusanzu wa HCFC",
+                        payeeNote: "Murakoze"
+                    },
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "X-Reference-Id": refId,
+                            "X-Target-Environment": MTN_ENVIRONMENT,
+                            "Ocp-Apim-Subscription-Key": SUB_KEY
+                        },
+                        timeout: 20000
+                    }
+                );
+
+                await db.collection("transactions")
+                    .doc(refId)
+                    .set({
+                        type: "income",
+                        amount: Number(amount),
+                        category: "contribution",
+                        description: "MoMo Payment",
+                        memberId: memberId || null,
+                        memberName: memberName || "Unknown",
+                        phoneNumber: String(phone),
+                        paymentMethod: "MTN MoMo",
+                        mtnReferenceId: refId,
+                        status: "pending",
+                        date: new Date().toISOString().split("T")[0],
+                        createdAt: FieldValue.serverTimestamp()
+                    });
+
+                return res.json({
+                    success: true,
+                    referenceId: refId,
+                    message:
+                        "Ubutumwa bwoherejwe kuri telefone yawe. Injiza PIN."
+                });
+
+            } catch (error) {
+
+                console.error(
+                    "MTN payment error:",
+                    error.response?.data || error.message
+                );
+
+                return res.status(500).json({
+                    success: false,
+                    error: "Payment request failed."
+                });
+            }
+        });
+    }
+);
 
 // ============================================
-// 4. NOTIFICATIONS (IYO HARI UBUTUMWA BUSHYA MU ITSINDA)
+// 4. MTN MOMO PAYMENT CALLBACK
 // ============================================
+
+exports.momoCallback = functions.https.onRequest(
+    (req, res) => {
+
+        cors(req, res, async () => {
+
+            if (req.method !== "POST") {
+                return res.sendStatus(405);
+            }
+
+            try {
+
+                const { referenceId } = req.body || {};
+
+                if (!referenceId) {
+                    return res.status(400).json({
+                        error: "Reference ID required."
+                    });
+                }
+
+                const transactionRef = db
+                    .collection("transactions")
+                    .doc(referenceId);
+
+                const transaction = await transactionRef.get();
+
+                if (!transaction.exists) {
+                    return res.sendStatus(404);
+                }
+
+                // Do not process already completed transactions.
+                if (
+                    ["confirmed", "rejected"].includes(
+                        transaction.data().status
+                    )
+                ) {
+                    return res.sendStatus(200);
+                }
+
+                const token = await getMtnToken();
+                const { SUB_KEY } = getMtnCredentials();
+
+                const statusResponse = await axios.get(
+                    `${MTN_BASE}/collection/v1_0/requesttopay/${referenceId}`,
+                    {
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                            "X-Target-Environment": MTN_ENVIRONMENT,
+                            "Ocp-Apim-Subscription-Key": SUB_KEY
+                        },
+                        timeout: 20000
+                    }
+                );
+
+                const status = statusResponse.data.status;
+
+                if (status === "SUCCESSFUL") {
+
+                    await transactionRef.update({
+                        status: "confirmed",
+                        confirmedAt: FieldValue.serverTimestamp()
+                    });
+
+                } else if (status === "FAILED") {
+
+                    await transactionRef.update({
+                        status: "rejected",
+                        mtnStatus: "FAILED"
+                    });
+                }
+
+                return res.sendStatus(200);
+
+            } catch (error) {
+
+                console.error(
+                    "MTN callback error:",
+                    error.response?.data || error.message
+                );
+
+                return res.sendStatus(500);
+            }
+        });
+    }
+);
+
+// ============================================
+// 5. COLLECT HCFC MEMBER DEVICE TOKENS
+// ============================================
+
+async function getHCFCDevices(senderUid) {
+
+    const [usersSnap, membersSnap] = await Promise.all([
+        db.collection("users").get(),
+        db.collection("members").get()
+    ]);
+
+    const tokenMap = new Map();
+
+    function collect(snapshot) {
+
+        snapshot.forEach(document => {
+
+            const user = document.data();
+
+            const token = user.fcmToken;
+
+            if (
+                token &&
+                typeof token === "string" &&
+                user.uid !== senderUid
+            ) {
+
+                tokenMap.set(token, {
+                    token,
+                    ref: document.ref
+                });
+            }
+        });
+    }
+
+    collect(usersSnap);
+    collect(membersSnap);
+
+    return Array.from(tokenMap.values());
+}
+
+// ============================================
+// 6. SEND HCFC GROUP CHAT NOTIFICATIONS
+// ============================================
+
 exports.sendGroupChatNotification = functions.firestore
-    .document('groupChats/{messageId}')
+    .document("groupChats/{messageId}")
     .onCreate(async (snap, context) => {
+
         const message = snap.data();
         const messageId = context.params.messageId;
-        
-        if (!message.fromUid || !message.message) return null;
-        
-        try {
-            const usersSnap = await admin.firestore().collection('users').get();
-            const tokens = [];
-            usersSnap.forEach(doc => {
-                const user = doc.data();
-                if (user.fcmToken && doc.id !== message.fromUid) {
-                    tokens.push(user.fcmToken);
-                }
-            });
-            
-            const membersSnap = await admin.firestore().collection('members').get();
-            membersSnap.forEach(doc => {
-                const member = doc.data();
-                if (member.fcmToken && member.uid && member.uid !== message.fromUid) {
-                    if (!tokens.includes(member.fcmToken)) {
-                        tokens.push(member.fcmToken);
-                    }
-                }
-            });
-            
-            if (tokens.length === 0) return null;
-            
-            const response = await admin.messaging().sendEachForMulticast({
-                tokens: tokens,
-                notification: {
-                    title: `💬 ${message.fromName || 'Umuririmbyi'}`,
-                    body: message.message.substring(0, 100)
-                },
-                data: {
-                    type: 'group_chat',
-                    messageId: messageId,
-                    fromUid: message.fromUid,
-                    fromName: message.fromName || ''
-                },
-                webpush: {
-                    fcmOptions: { link: '/index.html#chat' },
-                    notification: {
-                        icon: message.fromPhoto || '/favicon.png',
-                        badge: '/favicon.png',
-                        tag: 'hcfc-group-chat',
-                        requireInteraction: true
-                    }
-                }
-            });
-            
+
+        if (
+            !message ||
+            !message.fromUid ||
+            !message.message
+        ) {
+            console.log("Invalid HCFC group message.");
             return null;
-        } catch(e) {
-            console.error('❌ Notification error:', e);
+        }
+
+        try {
+
+            const devices = await getHCFCDevices(
+                message.fromUid
+            );
+
+            if (!devices.length) {
+
+                console.log("No HCFC device tokens found.");
+
+                return null;
+            }
+
+            const title =
+                `💬 ${message.fromName || "Umuririmbyi"}`;
+
+            const body = String(message.message)
+                .substring(0, 150);
+
+            // Replace with the real HCFC website domain.
+            const APP_URL =
+                "https://YOUR_HCFC_DOMAIN/?page=chat";
+
+            // FCM accepts up to 500 tokens per multicast request.
+            for (
+                let i = 0;
+                i < devices.length;
+                i += 500
+            ) {
+
+                const batch = devices.slice(i, i + 500);
+
+                const response = await messaging
+                    .sendEachForMulticast({
+
+                        tokens: batch.map(device => device.token),
+
+                        notification: {
+                            title,
+                            body
+                        },
+
+                        data: {
+                            type: "group_chat",
+                            messageId: String(messageId),
+                            fromUid: String(message.fromUid),
+                            fromName: String(
+                                message.fromName || ""
+                            ),
+                            url: APP_URL
+                        },
+
+                        webpush: {
+
+                            fcmOptions: {
+                                link: APP_URL
+                            },
+
+                            notification: {
+                                icon: "/favicon-maskable.png",
+                                badge: "/favicon-maskable.png",
+                                tag: `hcfc-${messageId}`,
+                                renotify: true,
+                                requireInteraction: true
+                            }
+                        }
+                    });
+
+                const invalidCodes = [
+                    "messaging/registration-token-not-registered",
+                    "messaging/invalid-registration-token"
+                ];
+
+                const deleteTasks = [];
+
+                response.responses.forEach(
+                    (result, index) => {
+
+                        if (
+                            !result.success &&
+                            invalidCodes.includes(
+                                result.error?.code
+                            )
+                        ) {
+
+                            deleteTasks.push(
+                                batch[index].ref.update({
+                                    fcmToken: FieldValue.delete()
+                                })
+                            );
+                        }
+                    }
+                );
+
+                await Promise.all(deleteTasks);
+
+                console.log(
+                    "HCFC push result:",
+                    response.successCount,
+                    "successful;",
+                    response.failureCount,
+                    "failed."
+                );
+            }
+
+            return null;
+
+        } catch (error) {
+
+            console.error(
+                "HCFC notification error:",
+                error
+            );
+
+            return null;
+        }
+    });
+
+// ============================================
+// 7. HCFC NEW ANNOUNCEMENT NOTIFICATIONS
+// ============================================
+
+exports.sendAnnouncementNotification = functions.firestore
+    .document("announcements/{announcementId}")
+    .onCreate(async (snap, context) => {
+
+        const announcement = snap.data();
+
+        if (
+            !announcement ||
+            announcement.isPublished !== true
+        ) {
+            return null;
+        }
+
+        try {
+
+            const devices = await getHCFCDevices(
+                announcement.createdBy || ""
+            );
+
+            if (!devices.length) return null;
+
+            const title =
+                announcement.title || "HCFC CHOIR";
+
+            const body =
+                announcement.body ||
+                "Itangazo rishya rya HCFC CHOIR.";
+
+            const APP_URL =
+                "https://YOUR_HCFC_DOMAIN/";
+
+            for (
+                let i = 0;
+                i < devices.length;
+                i += 500
+            ) {
+
+                const batch = devices.slice(i, i + 500);
+
+                const response = await messaging
+                    .sendEachForMulticast({
+
+                        tokens: batch.map(device => device.token),
+
+                        notification: {
+                            title,
+                            body: String(body).substring(0, 150)
+                        },
+
+                        data: {
+                            type: "announcement",
+                            announcementId:
+                                String(context.params.announcementId),
+                            url: APP_URL
+                        },
+
+                        webpush: {
+                            fcmOptions: {
+                                link: APP_URL
+                            },
+
+                            notification: {
+                                icon: "/favicon-maskable.png",
+                                badge: "/favicon-maskable.png",
+                                tag: "hcfc-announcement",
+                                renotify: true
+                            }
+                        }
+                    });
+
+                const deleteTasks = [];
+
+                response.responses.forEach(
+                    (result, index) => {
+
+                        if (
+                            !result.success &&
+                            [
+                                "messaging/registration-token-not-registered",
+                                "messaging/invalid-registration-token"
+                            ].includes(result.error?.code)
+                        ) {
+
+                            deleteTasks.push(
+                                batch[index].ref.update({
+                                    fcmToken: FieldValue.delete()
+                                })
+                            );
+                        }
+                    }
+                );
+
+                await Promise.all(deleteTasks);
+            }
+
+            return null;
+
+        } catch (error) {
+
+            console.error(
+                "HCFC announcement error:",
+                error
+            );
+
             return null;
         }
     });
